@@ -7,9 +7,7 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background-color: rgb(5, 5, 20);
-      color: rgb(240, 220, 205);
-      font-family: "Consolas", "Courier New", monospace;
+      background-color: rgb(5, 5, 16);
       width: 100vw;
       height: 100vh;
       overflow: hidden;
@@ -17,93 +15,95 @@
       align-items: center;
       justify-content: center;
     }
-    #art {
-      white-space: pre;
-      text-align: center;
-      user-select: none;
+    canvas {
+      display: block;
+      max-width: 96vw;
+      max-height: 92vh;
     }
   </style>
 </head>
 <body>
-  <pre id="art"></pre>
+  <canvas id="screen"></canvas>
 
   <script>
-    const VIDEO_SRC = "her_eyes.mp4";
-    const COLS = 130;
-    const INTRO = 5.0; // Seconds for the initial draw-in reveal (try 10.0 for full video length)
-    const RAMP = " .:-=+*#%@";
+    const IMAGE_SRC = "her_eyes.jpg";   // Works for your photo!
+    const COLS = 220;                   // Much sharper (try 180 to 260)
+    const INTRO = 5.0;                  // Seconds for the reveal
+    const RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
 
-    const art = document.getElementById("art");
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const outCanvas = document.getElementById("screen");
+    const outCtx = outCanvas.getContext("2d");
 
-    const video = document.createElement("video");
-    video.src = VIDEO_SRC;
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    video.autoplay = true;
+    const sampleCanvas = document.createElement("canvas");
+    const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
 
-    let rows = 0;
-    let appear = [];
-    let startTime = 0;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const charW = 6;
+      const charH = 10;
+      const rows = Math.max(1, Math.floor(COLS * (img.height / img.width) * (charW / charH)));
 
-    function fitFont() {
-      const fontW = (window.innerWidth * 0.94) / (COLS * 0.6);
-      const fontH = (window.innerHeight * 0.92) / (rows * 1.05);
-      const size = Math.max(3, Math.min(fontW, fontH));
-      art.style.fontSize = size + "px";
-      art.style.lineHeight = (size * 1.02) + "px";
-    }
+      sampleCanvas.width = COLS;
+      sampleCanvas.height = rows;
+      sampleCtx.drawImage(img, 0, 0, COLS, rows);
+      const data = sampleCtx.getImageData(0, 0, COLS, rows).data;
 
-    video.onloadedmetadata = () => {
-      rows = Math.max(1, Math.floor(COLS * (video.videoHeight / video.videoWidth) * 0.5));
-      canvas.width = COLS;
-      canvas.height = rows;
+      // Boost contrast for sharper eyes & reflections
+      let minB = 255, maxB = 0;
+      const pixels = [];
+      for (let i = 0; i < COLS * rows; i++) {
+        const r = data[i * 4];
+        const g = data[i * 4 + 1];
+        const b = data[i * 4 + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (lum < minB) minB = lum;
+        if (lum > maxB) maxB = lum;
+        pixels.push({ r, g, b, lum });
+      }
+      const range = Math.max(1, maxB - minB);
 
-      appear = Array.from({ length: rows }, () =>
-        Array.from({ length: COLS }, () => Math.random())
-      );
+      outCanvas.width = COLS * charW;
+      outCanvas.height = rows * charH;
+      outCtx.font = "bold 9px Consolas, 'Courier New', monospace";
+      outCtx.textBaseline = "top";
 
-      fitFont();
-      window.addEventListener("resize", fitFont);
-      startTime = performance.now();
-      video.play();
+      const appear = new Float32Array(COLS * rows);
+      for (let i = 0; i < appear.length; i++) {
+        appear[i] = Math.random();
+      }
+
+      const startTime = performance.now();
 
       function draw() {
         const elapsed = (performance.now() - startTime) / 1000;
         const reveal = Math.min(1.0, elapsed / INTRO);
 
-        if (video.readyState >= 2) {
-          ctx.drawImage(video, 0, 0, COLS, rows);
-          const data = ctx.getImageData(0, 0, COLS, rows).data;
+        outCtx.fillStyle = "rgb(5, 5, 16)";
+        outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
 
-          let minB = 255, maxB = 0;
-          const grays = new Float32Array(COLS * rows);
-          for (let i = 0; i < COLS * rows; i++) {
-            const g = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
-            grays[i] = g;
-            if (g < minB) minB = g;
-            if (g > maxB) maxB = g;
-          }
-          const range = Math.max(1, maxB - minB);
+        for (let y = 0; y < rows; y++) {
+          for (let x = 0; x < COLS; x++) {
+            const idx = y * COLS + x;
+            if (appear[idx] > reveal) continue;
 
-          let output = "";
-          for (let y = 0; y < rows; y++) {
-            let line = "";
-            for (let x = 0; x < COLS; x++) {
-              const norm = (grays[y * COLS + x] - minB) / range;
-              const k = Math.floor(norm * (RAMP.length - 1));
-              line += (k > 0 && appear[y][x] <= reveal) ? RAMP[k] : " ";
-            }
-            output += line + "\n";
+            const p = pixels[idx];
+            const norm = Math.pow(Math.max(0, Math.min(1, (p.lum - minB) / range)), 0.9);
+            const chIdx = Math.floor(norm * (RAMP.length - 1));
+            const ch = RAMP[chIdx];
+            if (ch === " ") continue;
+
+            // Keep warm real colors from the photo
+            outCtx.fillStyle = `rgb(${p.r}, ${p.g}, ${p.b})`;
+            outCtx.fillText(ch, x * charW, y * charH);
           }
-          art.textContent = output;
         }
-        requestAnimationFrame(draw);
+
+        if (reveal < 1.0) requestAnimationFrame(draw);
       }
       draw();
     };
+    img.src = IMAGE_SRC;
   </script>
 </body>
 </html>
